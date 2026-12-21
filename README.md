@@ -14,6 +14,13 @@ Without a device tree node it registers itself on `avm,fritz7362sl` and
 `avm,fritz7490` or `avm,fritz7490-micron` (same block and pads; on the 7490 an FPGA drives
 the bus clock once openDECTcell has configured it; run there with openDECTcell 2026-12-14).
 
+**GRX550 (FRITZ!Box 7590 AX v2, OpenWrt `intel-mips/xrx500`):** the same
+block at 0x16500000. It binds through a device tree node
+(`intel,xrx500-tdm-pcm`) that names the bus pins as the pinctrl state
+`tdm`; the register map is assumed to be the VR9's. Not yet run on the
+box. Facts and the node: `docs/hardware-grx550.md`; test card:
+`docs/hardware-test-grx550.md`.
+
 Status (2026-11-01): receive and transmit work on the 7362 SL, frame
 aligned to FSC, **loss-free during NAND reads** (ubihealthd) on either
 CPU, and over 15 minutes with ubihealthd running .
@@ -86,8 +93,8 @@ VR9 and shows nothing; `tx_early` stays 0.
 `tools/build.sh [sdk]` (an OpenWrt 25.12.6 lantiq-xrx200 SDK copy in
 `build/`), or out of tree against the SDK's kernel.
 Package `kmod-lantiq-tdm-pcm`, no autoload. Test tool:
-`tools/tdm-pcm-test`. Hardware facts: `docs/hardware.md`; test card:
-`docs/hardware-test.md`.
+`tools/tdm-pcm-test`. Hardware facts: `docs/hardware.md` (VR9), `docs/hardware-grx550.md`;
+test cards: `docs/hardware-test.md`, `docs/hardware-test-grx550.md`.
 
 Licence: GPL-2.0-only (uapi header: GPL-2.0 WITH Linux-syscall-note, from
 kmod-lantiq-ssc-pcm). No code from AVM's GPL drop.
