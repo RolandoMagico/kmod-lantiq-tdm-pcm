@@ -202,12 +202,15 @@ function after step 0. Without `clocks` the driver assumes the gate open.
 ## Open questions
 
 - CGU register `0xC8`: meaning of bits 6, 11, 12 and 27, which the vendor
-  adds to the boot value `0x00442000`. Not needed for receive in mode
-  `0x111` (card B); whether transmit needs it is open.
+  adds to the boot value `0x00442000`. Needed neither for receive nor for
+  transmit in mode `0x111` (cards B and the control channel).
 - Frame length: 128 bits assumed from the clock code; `slots=8` (channels 6
   and 7 read, and frames arriving) would confirm it.
-- Transmit: card B sent only idle frames; whether the chip takes words
-  from the host shows the control channel's first contact (`dect-stubd`).
+- ~~Transmit~~: works. openDECTcell's `dect-stubd` sent the contact mail in
+  channel 0 and two more mails; the chip answered and took them, 0 frames
+  lost, 0 transmit underruns (observed [CR 7590AX/A-0011]). As on the 7362 SL
+  the answers arrive one channel later (receive channel 1), which the daemon
+  allows for.
 - Whether GIC 51 is also the block's transmit interrupt.
 - Whether there are more slot registers between `0x40` and `0x7C` (more than
   16 channels).
