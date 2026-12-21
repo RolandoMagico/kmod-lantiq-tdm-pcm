@@ -2,6 +2,13 @@
 /*
  * Lantiq VR9 TDM/PCM block as a PCM slave transport.
  *
+ * The GRX550 (xrx500, FRITZ!Box 7590 AX v2) has the same block at another
+ * address, behind the MIPS GIC and a pinctrl that takes its groups from
+ * the device tree; it binds through a device tree node
+ * ("intel,xrx500-tdm-pcm", docs/hardware-grx550.md), with its pins as the
+ * pinctrl state "tdm" and the clock gate, if described, as a clock. Its
+ * register map is assumed to be the VR9's.
+ *
  * A peer device drives the bit clock (DCL) and frame sync (FSC); the SoC's
  * TDM block assigns time slots relative to FSC and moves one 16-bit word
  * per channel and frame through a small per-channel buffer. Up to 16
@@ -1934,8 +1941,9 @@ static int tdm_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, tp);
 	tdm_cur = tp;
-	dev_info(dev, "VR9 TDM/PCM transport ready (rx irq %d, tx irq %d)\n",
-		 tp->irq_rx, tp->irq_tx);
+	dev_info(dev, "TDM/PCM transport ready (rx irq %d, tx irq %d%s%s)\n",
+		 tp->irq_rx, tp->irq_tx, tp->pins_tdm ? ", pin state tdm" : "",
+		 tp->clk ? ", clock" : "");
 	return 0;
 }
 
@@ -1952,6 +1960,7 @@ static void tdm_remove(struct platform_device *pdev)
 
 static const struct of_device_id tdm_of_match[] = {
 	{ .compatible = "lantiq,xrx200-tdm-pcm" },
+	{ .compatible = "intel,xrx500-tdm-pcm" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, tdm_of_match);
@@ -1990,5 +1999,5 @@ module_init(tdm_init);
 module_exit(tdm_exit);
 
 MODULE_AUTHOR("openDECTcell project");
-MODULE_DESCRIPTION("Lantiq VR9 TDM/PCM block as a PCM slave transport");
+MODULE_DESCRIPTION("Lantiq VR9 / GRX550 TDM/PCM block as a PCM slave transport");
 MODULE_LICENSE("GPL");

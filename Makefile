@@ -22,8 +22,8 @@ include $(INCLUDE_DIR)/package.mk
 
 define KernelPackage/lantiq-tdm-pcm
   SUBMENU:=Other modules
-  TITLE:=Lantiq VR9 TDM/PCM block as a PCM slave transport
-  DEPENDS:=@TARGET_lantiq_xrx200
+  TITLE:=Lantiq VR9 / GRX550 TDM/PCM block as a PCM slave transport
+  DEPENDS:=@(TARGET_lantiq_xrx200||TARGET_intel_mips)
   FILES:=$(PKG_BUILD_DIR)/lantiq_tdm_pcm.ko
   # No AUTOLOAD: whoever uses the transport loads it.
 endef
@@ -32,6 +32,8 @@ define KernelPackage/lantiq-tdm-pcm/description
   Runs the Lantiq VR9 TDM/PCM block as a PCM slave (bit clock and frame
   sync from the peer) and exposes it as /dev/tdm-pcm0, with the same
   interface as kmod-lantiq-ssc-pcm's /dev/ssc-pcm0 (uapi version 3).
+  On the GRX550 (intel-mips/xrx500) it needs a device tree node
+  (docs/hardware-grx550.md).
 endef
 
 define Build/Prepare
