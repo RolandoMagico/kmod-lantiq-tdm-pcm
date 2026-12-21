@@ -62,6 +62,7 @@
 #include <linux/smp.h>
 #include <linux/spinlock.h>
 #include <linux/uaccess.h>
+#include <linux/version.h>
 #include <linux/wait.h>
 
 /*
@@ -792,8 +793,14 @@ static void tdm_start_timers(struct tdm_pcm *tp)
 
 		if (n == TDM_TIMERS || (n && !poll_all_cpus))
 			break;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+		/* hrtimer_init() went in 6.15; hrtimer_setup() came in 6.13 */
+		hrtimer_setup(&pt->t, tdm_timer_fn, CLOCK_MONOTONIC,
+			      HRTIMER_MODE_REL_PINNED);
+#else
 		hrtimer_init(&pt->t, CLOCK_MONOTONIC, HRTIMER_MODE_REL_PINNED);
 		pt->t.function = tdm_timer_fn;
+#endif
 		pt->tp = tp;
 		pt->cpu = cpu;
 		pt->last_ns = 0;
