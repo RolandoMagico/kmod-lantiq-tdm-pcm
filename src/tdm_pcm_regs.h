@@ -84,6 +84,14 @@
 #define LTQ_PMU_MAP_SIZE	0x24
 #define LTQ_PMU_TDM		BIT(25)	/* VR9 TDM module gate */
 
+/*
+ * GRX550 clock generation unit (owned by its clock driver): register 0xC8,
+ * meaning unknown; the vendor checks bit 13 and writes it before the TDM
+ * gate [CR 7590AX/A-0008]. Mapped only for the cgu_c8 parameter.
+ */
+#define TDM_XRX500_CGU_C8	0x162000c8
+#define TDM_XRX500_CGU_C8_READY	BIT(13)
+
 /* GPIO / pin mux (owned by pinctrl-xway; we change single bits only). */
 #define LTQ_GPIO_PHYS		0x1e100b10
 #define LTQ_GPIO_PORT(p)	(0x30 * (p))

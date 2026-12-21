@@ -130,6 +130,17 @@ MODULE_PARM_DESC(pcm_cfg, "configuration bits (offsets, edges, clocking, buffer 
 
 static uint dcl_code;
 module_param(dcl_code, uint, 0644);
+
+/*
+ * GRX550 only: the vendor writes this value to CGU register 0xC8 just
+ * before it opens the TDM gate, and only if bit 13 of the register is set
+ * (otherwise it reports an error) [CR 7590AX/A-0008]. What the register
+ * does is not known, so the default leaves it alone; debugfs "cgu" shows
+ * its value. The vendor's value is 0x08443840.
+ */
+static uint cgu_c8;
+module_param(cgu_c8, uint, 0644);
+MODULE_PARM_DESC(cgu_c8, "GRX550: value written to CGU 0xC8 at step 1 if its bit 13 is set (0: leave alone, default)");
 MODULE_PARM_DESC(dcl_code, "0: detect the bit clock rate; else force rate code (dcl_code - 1)");
 
 static uint rx_depth;
@@ -177,6 +188,7 @@ struct tdm_soc {
 	const char *name;
 	u32 data_base;			/* first channel data register */
 	unsigned int default_slots;	/* when CONFIG leaves slots 0 */
+	phys_addr_t cgu_c8;		/* the CGU register of cgu_c8, or 0 */
 };
 
 static const struct tdm_soc tdm_soc_vr9 = {
@@ -190,6 +202,7 @@ static const struct tdm_soc tdm_soc_xrx500 = {
 	.name		= "GRX550",
 	.data_base	= TDM_CH_DATA_XRX500,
 	.default_slots	= 6,
+	.cgu_c8		= TDM_XRX500_CGU_C8,
 };
 
 struct tdm_rxdesc {
@@ -209,6 +222,7 @@ struct tdm_pcm {
 	const struct tdm_pcm_pdata *pdata;
 	const struct tdm_soc *soc;
 	struct clk *clk;
+	void __iomem *cgu;		/* GRX550 CGU 0xC8, mapped only */
 	int irq_rx, irq_tx;
 	struct miscdevice misc;
 	struct mutex lock;		/* ioctl, open */
@@ -330,10 +344,28 @@ static bool tdm_gate_closed(struct tdm_pcm *tp)
 			   tp->pdata->pmu_gate);
 }
 
+static void tdm_cgu_c8(struct tdm_pcm *tp)
+{
+	u32 v;
+
+	if (!tp->cgu || !cgu_c8)
+		return;
+	v = __raw_readl(tp->cgu);
+	if (!(v & TDM_XRX500_CGU_C8_READY)) {
+		dev_warn(tp->dev, "CGU 0xC8 is 0x%08x, bit 13 clear: not written\n",
+			 v);
+		return;
+	}
+	__raw_writel(cgu_c8, tp->cgu);
+	dev_info(tp->dev, "CGU 0xC8: 0x%08x -> 0x%08x (read back 0x%08x)\n",
+		 v, cgu_c8, __raw_readl(tp->cgu));
+}
+
 static int tdm_clock_on(struct tdm_pcm *tp)
 {
 	int ret;
 
+	tdm_cgu_c8(tp);
 	if (tp->clk) {
 		ret = clk_prepare_enable(tp->clk);
 		if (ret)
@@ -1629,6 +1661,21 @@ static int tdm_dbg_pins_show(struct seq_file *m, void *v)
 }
 DEFINE_SHOW_ATTRIBUTE(tdm_dbg_pins);
 
+/* GRX550: CGU register 0xC8 (see cgu_c8), read only. */
+static int tdm_dbg_cgu_show(struct seq_file *m, void *v)
+{
+	struct tdm_pcm *tp = m->private;
+	u32 val;
+
+	if (!tp->cgu)
+		return -ENODEV;
+	val = __raw_readl(tp->cgu);
+	seq_printf(m, "cgu 0xc8 0x%08x bit13 %u\n", val,
+		   !!(val & TDM_XRX500_CGU_C8_READY));
+	return 0;
+}
+DEFINE_SHOW_ATTRIBUTE(tdm_dbg_cgu);
+
 /* align_trace: the status registers through the last aligned start. */
 static int tdm_dbg_align_show(struct seq_file *m, void *v)
 {
@@ -1916,6 +1963,11 @@ static int tdm_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(tp->clk), "module clock\n");
 
 	/* Registers of the SoC code: mapped, never requested. */
+	if (tp->soc->cgu_c8) {
+		tp->cgu = devm_ioremap(dev, tp->soc->cgu_c8, 4);
+		if (!tp->cgu)
+			return -ENOMEM;
+	}
 	if (TDM_HAVE_LTQ_PMU && tp->pdata && tp->pdata->pmu_gate) {
 		tp->pmu = devm_ioremap(dev, LTQ_PMU_PHYS, LTQ_PMU_MAP_SIZE);
 		if (!tp->pmu)
@@ -1972,6 +2024,9 @@ static int tdm_probe(struct platform_device *pdev)
 	tp->dbg = debugfs_create_dir("tdm-pcm", NULL);
 	debugfs_create_file("stats", 0400, tp->dbg, tp, &tdm_dbg_stats_fops);
 	debugfs_create_file("pins", 0400, tp->dbg, tp, &tdm_dbg_pins_fops);
+	if (tp->cgu)
+		debugfs_create_file("cgu", 0400, tp->dbg, tp,
+				    &tdm_dbg_cgu_fops);
 	debugfs_create_file("align_trace", 0400, tp->dbg, tp,
 			    &tdm_dbg_align_fops);
 	debugfs_create_file("peek", 0600, tp->dbg, tp, &tdm_dbg_peek_fops);
