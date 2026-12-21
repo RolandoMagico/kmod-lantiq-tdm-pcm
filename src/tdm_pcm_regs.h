@@ -71,9 +71,12 @@
 #define TDM_CH_SLOT_RX_HW2	BIT(24)
 #define TDM_CH_SLOT_TX_HW2	BIT(8)
 /* per channel data: a write queues the next transmit word, a read takes
- * the oldest received one; 16-bit mode: 15:8 = slot k, 7:0 = slot k + 1
+ * the oldest received one; 16-bit mode: 15:8 = slot k, 7:0 = slot k + 1.
+ * The data registers start at 0x68 on the VR9 and at 0x80 on the GRX550
+ * ([CR 7590AX/A-0008]); the driver takes the base from its SoC data.
  */
-#define TDM_CH_DATA(ch)		(0x68 + 4 * (ch))
+#define TDM_CH_DATA_VR9		0x68
+#define TDM_CH_DATA_XRX500	0x80
 
 /* Power management unit (owned by the SoC code; we only read status). */
 #define LTQ_PMU_PHYS		0x1f102000

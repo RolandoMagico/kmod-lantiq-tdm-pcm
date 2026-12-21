@@ -57,6 +57,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/poll.h>
+#include <linux/property.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/smp.h>
@@ -168,6 +169,29 @@ struct tdm_timer {
 	u32 runs;
 };
 
+/*
+ * What differs between the SoCs that carry this block. The fallback device
+ * (no device tree node) is always a VR9.
+ */
+struct tdm_soc {
+	const char *name;
+	u32 data_base;			/* first channel data register */
+	unsigned int default_slots;	/* when CONFIG leaves slots 0 */
+};
+
+static const struct tdm_soc tdm_soc_vr9 = {
+	.name		= "VR9",
+	.data_base	= TDM_CH_DATA_VR9,
+	.default_slots	= TDM_DEFAULT_SLOTS,
+};
+
+/* six 16-bit channels on the 7590 AX v2's bus, as the vendor runs it */
+static const struct tdm_soc tdm_soc_xrx500 = {
+	.name		= "GRX550",
+	.data_base	= TDM_CH_DATA_XRX500,
+	.default_slots	= 6,
+};
+
 struct tdm_rxdesc {
 	u32 seq;
 	u32 flags;
@@ -183,6 +207,7 @@ struct tdm_pcm {
 	struct pinctrl_state *pins_tdm;	/* "tdm": the bus function */
 	struct pinctrl_state *pins_idle; /* "default": as before, or NULL */
 	const struct tdm_pcm_pdata *pdata;
+	const struct tdm_soc *soc;
 	struct clk *clk;
 	int irq_rx, irq_tx;
 	struct miscdevice misc;
@@ -288,6 +313,12 @@ static inline void tdm_wr(struct tdm_pcm *tp, u32 off, u32 val)
 {
 	wmb();
 	__raw_writel(val, tp->base + off);
+}
+
+/* the data register of channel ch */
+static inline u32 tdm_data(const struct tdm_pcm *tp, unsigned int ch)
+{
+	return tp->soc->data_base + 4 * ch;
 }
 
 /* ------------------------------------------------------------------ */
@@ -572,7 +603,7 @@ static bool tdm_rx_drain(struct tdm_pcm *tp, u64 now, unsigned int *got)
 		spin_lock(&tp->ring_lock);
 		f = tp->block_buf + (size_t)tp->block_fill * tp->frame_bytes;
 		for (ch = 0; ch < tp->slots; ch++) {
-			u32 v = tdm_rd(tp, TDM_CH_DATA(ch));
+			u32 v = tdm_rd(tp, tdm_data(tp, ch));
 
 			f[2 * ch] = v >> 8;
 			f[2 * ch + 1] = v;
@@ -605,7 +636,7 @@ static bool tdm_tx_frame(struct tdm_pcm *tp)
 	if (!took)
 		memcpy(tp->tx_cur, tp->tx_idle, tp->frame_bytes);
 	for (ch = 0; ch < tp->slots; ch++)
-		tdm_wr(tp, TDM_CH_DATA(ch),
+		tdm_wr(tp, tdm_data(tp, ch),
 		       (tp->tx_cur[2 * ch] << 8) | tp->tx_cur[2 * ch + 1]);
 	spin_lock(&tp->ring_lock);
 	if (took)
@@ -897,7 +928,7 @@ static void tdm_align_rec(struct tdm_pcm *tp, u64 t0, u32 rx, u32 tx,
 
 static void tdm_tx_word(struct tdm_pcm *tp, unsigned int ch, const u8 *f)
 {
-	tdm_wr(tp, TDM_CH_DATA(ch), (f[2 * ch] << 8) | f[2 * ch + 1]);
+	tdm_wr(tp, tdm_data(tp, ch), (f[2 * ch] << 8) | f[2 * ch + 1]);
 }
 
 static void tdm_align_start_locked(struct tdm_pcm *tp)
@@ -910,7 +941,7 @@ static void tdm_align_start_locked(struct tdm_pcm *tp)
 	/* words left from an earlier run would look like an early start */
 	for (n = 0; n < 4 && (tdm_rd(tp, TDM_RX_STAT) & mask); n++) {
 		for (ch = 0; ch < tp->slots; ch++)
-			tdm_rd(tp, TDM_CH_DATA(ch));
+			tdm_rd(tp, tdm_data(tp, ch));
 		done |= TDM_ALIGN_STALE;
 	}
 	tp->align_n = 0;
@@ -964,7 +995,7 @@ static void tdm_align_start_locked(struct tdm_pcm *tp)
 			tp->align_rx = rx_prev & ~BIT(0);
 			for (ch = 1; ch < tp->slots; ch++)
 				if (tp->align_rx & BIT(ch))
-					tdm_rd(tp, TDM_CH_DATA(ch));
+					tdm_rd(tp, tdm_data(tp, ch));
 			done |= TDM_ALIGN_RX_DONE;
 			tdm_align_rec(tp, t0, tp->align_rx, rx_prev,
 				      TDM_TR_RX_FIX);
@@ -1179,7 +1210,7 @@ static int tdm_step(struct tdm_pcm *tp, unsigned int n)
 
 static int tdm_config(struct tdm_pcm *tp, struct ssc_pcm_config *c)
 {
-	unsigned int slots = c->slots ?: TDM_DEFAULT_SLOTS;
+	unsigned int slots = c->slots ?: tp->soc->default_slots;
 	unsigned int fpb = c->frames_per_block ?: TDM_DEFAULT_FPB;
 	unsigned int ndesc = c->n_desc ?: TDM_DEFAULT_N_DESC;
 
@@ -1634,7 +1665,7 @@ static ssize_t tdm_dbg_peek_write(struct file *file, const char __user *ubuf,
 	ret = kstrtou32_from_user(ubuf, len, 0, &off);
 	if (ret)
 		return ret;
-	if (off & 3 || off > TDM_CH_DATA(TDM_CHANNELS - 1))
+	if (off & 3 || off > tdm_data(tp, TDM_CHANNELS - 1))
 		return -EINVAL;
 	tp->peek_off = off;
 	return len;
@@ -1864,6 +1895,7 @@ static int tdm_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	tp->dev = dev;
 	tp->pdata = dev_get_platdata(dev);
+	tp->soc = device_get_match_data(dev) ?: &tdm_soc_vr9;
 	mutex_init(&tp->lock);
 	mutex_init(&tp->read_lock);
 	mutex_init(&tp->write_lock);
@@ -1871,7 +1903,7 @@ static int tdm_probe(struct platform_device *pdev)
 	spin_lock_init(&tp->engine_lock);
 	init_waitqueue_head(&tp->wq);
 	init_waitqueue_head(&tp->tx_wq);
-	tp->slots = TDM_DEFAULT_SLOTS;
+	tp->slots = tp->soc->default_slots;
 	tp->frame_bytes = 2 * tp->slots;
 	tp->irq_cpu = -1;
 
@@ -1948,8 +1980,8 @@ static int tdm_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, tp);
 	tdm_cur = tp;
-	dev_info(dev, "TDM/PCM transport ready (rx irq %d, tx irq %d%s%s)\n",
-		 tp->irq_rx, tp->irq_tx, tp->pins_tdm ? ", pin state tdm" : "",
+	dev_info(dev, "%s TDM/PCM transport ready (rx irq %d, tx irq %d%s%s)\n",
+		 tp->soc->name, tp->irq_rx, tp->irq_tx, tp->pins_tdm ? ", pin state tdm" : "",
 		 tp->clk ? ", clock" : "");
 	return 0;
 }
@@ -1966,8 +1998,8 @@ static void tdm_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id tdm_of_match[] = {
-	{ .compatible = "lantiq,xrx200-tdm-pcm" },
-	{ .compatible = "intel,xrx500-tdm-pcm" },
+	{ .compatible = "lantiq,xrx200-tdm-pcm", .data = &tdm_soc_vr9 },
+	{ .compatible = "intel,xrx500-tdm-pcm", .data = &tdm_soc_xrx500 },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, tdm_of_match);
