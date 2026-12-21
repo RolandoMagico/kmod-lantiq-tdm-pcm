@@ -56,7 +56,18 @@
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 
+/*
+ * The PMU helpers (ltq_pmu_enable/disable) are the VR9 SoC code's
+ * (arch/mips/lantiq/xway). Other SoCs describe the gate as a clock.
+ */
+#ifdef CONFIG_SOC_TYPE_XWAY
 #include <lantiq_soc.h>
+#define TDM_HAVE_LTQ_PMU	1
+#else
+#define TDM_HAVE_LTQ_PMU	0
+static inline void ltq_pmu_enable(unsigned int module) { }
+static inline void ltq_pmu_disable(unsigned int module) { }
+#endif
 
 #include "ssc_pcm.h"
 #include "tdm_pcm.h"
@@ -287,7 +298,7 @@ static int tdm_clock_on(struct tdm_pcm *tp)
 		tp->clk_on = true;
 		return 0;
 	}
-	if (!tp->pdata || !tp->pdata->pmu_gate)
+	if (!tp->pmu)
 		return 0;	/* nothing described: assume it runs */
 	if (tdm_gate_closed(tp)) {
 		/* the SoC code's own helper, under its lock */
@@ -1831,7 +1842,7 @@ static int tdm_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(tp->clk), "module clock\n");
 
 	/* Registers of the SoC code: mapped, never requested. */
-	if (tp->pdata && tp->pdata->pmu_gate) {
+	if (TDM_HAVE_LTQ_PMU && tp->pdata && tp->pdata->pmu_gate) {
 		tp->pmu = devm_ioremap(dev, LTQ_PMU_PHYS, LTQ_PMU_MAP_SIZE);
 		if (!tp->pmu)
 			return -ENOMEM;
