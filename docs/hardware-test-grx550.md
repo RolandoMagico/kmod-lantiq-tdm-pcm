@@ -59,6 +59,17 @@ expected, no oops. Closing the device leaves `g_tdm` off.
 5. `cat /sys/kernel/debug/tdm-pcm/stats` during a `rx=30` run (default
    module parameters): `lost`, `max_gap_us` per timer.
 
+**B passed 2026-12-21** [CR 7590AX/A-0010]: `STAT 0x01`, 8000 frames/s, 0
+lost in 30 s with the default engine and in 5 s with the vendor's settings
+(about one receive interrupt per frame), channel 0 `ffff`, channel 4
+varying, channel 5 `4108`. B3 (16 slots) gave no frame (frame shorter, see
+hardware-grx550.md). `cgu_c8` was not needed.
+
+6. Frame length: `tdm-pcm-test slots=8 rx=5 dump=4 idle=ff` — frames arriving
+   confirm a 128-bit frame (16 time slots); note channels 6 and 7. With the
+   driver from `a1fb510` on, a run with no frame names the channels that
+   never got a word in dmesg.
+
 Only if B2 shows no frames (or `STAT` no clock): reload with
 `cgu_c8=0x08443840` (the vendor's value, written at step 1 only if bit 13 is
 set; dmesg shows before and after) and repeat B2. Report the dmesg line.

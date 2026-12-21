@@ -128,8 +128,35 @@ this driver does not.
   pulse, DI (chip to host) carries data, DO stays 0 (observed, slow sysfs
   sampling, frequencies not measured [CR 7590AX/A-0007]).
 - Bit clock, bits per frame and frame rate: not set by the vendor (the block
-  detects the clock) and not measured. 8 kHz frames are assumed. The first
-  bench run reads `STAT` (the detected clock code) and the frame rate.
+  detects the clock).
+
+### Observed on the box: the live bus (test card B)
+
+2026-12-21, the image of card A, chip loaded with `dect-fwload --mode 0x111`
+and the factory block (17 bytes, 5 TLV patched), radio off, no `dect-stubd`
+(observed [CR 7590AX/A-0010]):
+
+- `STAT = 0x01` with the chip's clock (`0x1f` without): the clock code the
+  7362 SL shows at 1.024 MHz with 128 bits per frame. **Frames at 8000.1 Hz**
+  (240096 in 30 s).
+- **Six channels, default engine:** 0 lost in 30 s, longest gap 219 µs,
+  largest lag 108 µs (timers on CPU 0 and 1, gaps ≤ 245 µs). Step 4: `CFG
+  0x8101`, `CH_EN 0x3f`, `CH_MODE 0x3f`, `TX_STAT 0xffffffcc`.
+- **The vendor's settings** (`pcm_cfg=0x4101 use_irq=1`, so `CFG 0xc101`,
+  `RX_IEN 0x20`): 0 lost, ~7660 receive interrupts per second for 8000
+  frames, i.e. about **one per frame** (the VR9 fires twice), largest lag
+  66 µs.
+- **Content** (channel 0 to 5, 16 bits each, wire order): `ffff fefe fefe
+  00fe xxxx 4108`. Only channel 4 changes (`5755`, `5455`, `5754`, `54d5`
+  ...: around the A-law zero `55`/`d5`, as a speech channel at rest).
+  Channel 0 rests at `ffff`, as a control channel does before the host's
+  first mail; channel 5 is a constant `4108`. The 7362 SL's bus at rest in
+  mode `0x101` looks alike (`ffff fefe fefe fefe 55d5 0c08 ...`).
+- **16 channels: no frame at all** in 5 s. Assumed: the frame holds 16 time
+  slots (128 bits, by the clock code), so channels 8-15 never get a word and
+  the engine, which takes whole frames only, never completes one. The stop
+  message names such channels since `a1fb510`.
+- The bus ran without the CGU `0xC8` write (`cgu_c8` not set).
 
 ## Device tree
 
@@ -175,9 +202,12 @@ function after step 0. Without `clocks` the driver assumes the gate open.
 ## Open questions
 
 - CGU register `0xC8`: meaning of bits 6, 11, 12 and 27, which the vendor
-  adds to the boot value `0x00442000`; needed or not for receive in mode
-  `0x111` (test card B).
-- Bit clock, frame length and frame rate on the bus (`STAT`, the frame count).
+  adds to the boot value `0x00442000`. Not needed for receive in mode
+  `0x111` (card B); whether transmit needs it is open.
+- Frame length: 128 bits assumed from the clock code; `slots=8` (channels 6
+  and 7 read, and frames arriving) would confirm it.
+- Transmit: card B sent only idle frames; whether the chip takes words
+  from the host shows the control channel's first contact (`dect-stubd`).
 - Whether GIC 51 is also the block's transmit interrupt.
 - Whether there are more slot registers between `0x40` and `0x7C` (more than
   16 channels).
