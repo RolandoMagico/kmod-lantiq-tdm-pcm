@@ -38,6 +38,10 @@ grep -E 'g_tdm' /sys/kernel/debug/clk/clk_summary    # the gate, enable count 0
    Expected at step 3: `CH_MODE=0x0000003f`, `CH_EN` 0 (it holds a value
    only while `CFG` is enabled).
 
+**A passed 2026-12-21** [CR 7590AX/A-0009]: gate open after boot, all reset
+values as on the VR9, CGU `0xC8` = `0x00442000` (bit 13 set), pin states as
+expected, no oops. Closing the device leaves `g_tdm` off.
+
 ## B. Live bus (chip loaded, radio off)
 1. `insmod opendectcell` and `dect-fwload ... --mode 0x111` as in stage 1
    (with `--factory-mtd /dev/mtd0 --factory-offset 0xb1000`).

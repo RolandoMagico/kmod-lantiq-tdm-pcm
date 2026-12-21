@@ -33,6 +33,29 @@ not touch it. The driver shows it in debugfs `cgu` and writes it only when
 the parameter `cgu_c8` is set (then only with bit 13 set, at step 1; never at
 stop).
 
+## Observed on the box: binding, no bus clock
+
+Test card A, 2026-12-21, OpenWrt `dect-ule` r39650, Linux 6.18.68, this
+driver at `514dac9`, DECT chip in reset (observed [CR 7590AX/A-0009]):
+
+- The gate `g_tdm` is **open after boot** (enable count 0, hardware state on;
+  the clock driver keeps unused gates as they are). Closing the device turns
+  it off (count back to 0, state off), as the vendor does at link stop; the
+  next step 1 turns it on again.
+- Bound as `16500000.tdm-pcm`, receive interrupt virq 112, index 1 virq 113,
+  pin state `tdm`, clock found.
+- First register read with the gate on, the box stable: `CFG 0`, `STAT
+  0x1f`, `RX_STAT 0`, `TX_STAT 0xffffffff`, `CH_EN 0`, `CH_MODE 0`, `FREQ 0`,
+  `RX_IEN 0`: the VR9's reset values with no bus clock, which supports the
+  assumed register map.
+- Step 3: `CFG 0x101`, `CH_MODE 0x3f`, `CH_EN 0` (it holds a value only while
+  `CFG` is enabled, as on the VR9), `STAT 0x1f`.
+- Pins 28-31: `tdm-gpio` (mux 0) after probe and after step 0, `tdm` while
+  stepped up.
+- CGU `0xC8` after boot: `0x00442000`, bit 13 set. The vendor's value
+  `0x08443840` is exactly this value with the bits of its other mode's value
+  `0x08001840` (bits 6, 11, 12, 27) added; what they do is still unknown.
+
 ## The vendor's settings (analysed [CR 7590AX/A-0008])
 
 At link start, all accesses 32 bit:
@@ -151,8 +174,9 @@ function after step 0. Without `clocks` the driver assumes the gate open.
 
 ## Open questions
 
-- CGU register `0xC8`: meaning, and whether the boot loader sets it already
-  (debugfs `cgu` shows its value).
+- CGU register `0xC8`: meaning of bits 6, 11, 12 and 27, which the vendor
+  adds to the boot value `0x00442000`; needed or not for receive in mode
+  `0x111` (test card B).
 - Bit clock, frame length and frame rate on the bus (`STAT`, the frame count).
 - Whether GIC 51 is also the block's transmit interrupt.
 - Whether there are more slot registers between `0x40` and `0x7C` (more than
