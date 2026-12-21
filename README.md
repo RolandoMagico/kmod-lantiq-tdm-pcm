@@ -15,10 +15,11 @@ Without a device tree node it registers itself on `avm,fritz7362sl` and
 the bus clock once openDECTcell has configured it; run there with openDECTcell 2026-12-14).
 
 **GRX550 (FRITZ!Box 7590 AX v2, OpenWrt `intel-mips/xrx500`):** the same
-block at 0x16500000. It binds through a device tree node
-(`intel,xrx500-tdm-pcm`) that names the bus pins as the pinctrl state
-`tdm`; the register map is assumed to be the VR9's. Not yet run on the
-box. Facts and the node: `docs/hardware-grx550.md`; test card:
+block at 0x16500000, with its data registers at 0x80 instead of 0x68 and
+six 16-bit channels by default (channel 0 the DECT control channel). It
+binds through a device tree node (`intel,xrx500-tdm-pcm`) that names the
+bus pins as the pinctrl state `tdm` and the gate as its clock. Not yet run
+on the box. Facts and the node: `docs/hardware-grx550.md`; test card:
 `docs/hardware-test-grx550.md`.
 
 Status (2026-11-01): receive and transmit work on the 7362 SL, frame
