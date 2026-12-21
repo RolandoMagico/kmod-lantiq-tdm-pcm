@@ -47,6 +47,7 @@
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/poll.h>
 #include <linux/seq_file.h>
@@ -170,6 +171,9 @@ struct tdm_pcm {
 	void __iomem *base;
 	void __iomem *pmu;		/* status read only */
 	void __iomem *gpio;		/* pin mux, single bits */
+	struct pinctrl *pinctrl;	/* the device tree's pin states */
+	struct pinctrl_state *pins_tdm;	/* "tdm": the bus function */
+	struct pinctrl_state *pins_idle; /* "default": as before, or NULL */
 	const struct tdm_pcm_pdata *pdata;
 	struct clk *clk;
 	int irq_rx, irq_tx;
@@ -343,15 +347,32 @@ static void tdm_pin_bits(void __iomem *reg, u32 mask, u32 set)
 	__raw_writel((v & ~mask) | (set & mask), reg);
 }
 
-static void tdm_pins_on(struct tdm_pcm *tp)
+/*
+ * A device tree node can name the pins as a pinctrl state "tdm" instead
+ * (a pinctrl that takes its groups from the device tree, such as the
+ * GRX550's Equilibrium pinctrl): that state is selected here, and step 0
+ * returns to "default" if the node has one. The board data's pin list is
+ * for pinctrl-xway, which has no TDM group.
+ */
+static int tdm_pins_on(struct tdm_pcm *tp)
 {
 	const struct tdm_pcm_pdata *pd = tp->pdata;
 	u32 want[3][4] = { };
 	unsigned long flags;
 	unsigned int i, p, r;
+	int ret;
 
+	if (tp->pins_tdm) {
+		ret = pinctrl_select_state(tp->pinctrl, tp->pins_tdm);
+		if (ret) {
+			dev_err(tp->dev, "pin state tdm: %d\n", ret);
+			return ret;
+		}
+		tp->pins_set = true;
+		return 0;
+	}
 	if (!tp->gpio || !pd || !pd->n_pins)
-		return;
+		return 0;
 	memset(tp->pin_mask, 0, sizeof(tp->pin_mask));
 	for (i = 0; i < pd->n_pins; i++) {
 		const struct tdm_pcm_pin *pin = &pd->pins[i];
@@ -387,6 +408,7 @@ static void tdm_pins_on(struct tdm_pcm *tp)
 	}
 	spin_unlock_irqrestore(&tdm_pin_lock, flags);
 	tp->pins_set = true;
+	return 0;
 }
 
 static void tdm_pins_off(struct tdm_pcm *tp)
@@ -396,6 +418,13 @@ static void tdm_pins_off(struct tdm_pcm *tp)
 
 	if (!tp->pins_set)
 		return;
+	if (tp->pins_tdm) {
+		if (tp->pins_idle &&
+		    pinctrl_select_state(tp->pinctrl, tp->pins_idle))
+			dev_warn(tp->dev, "pin state default not restored\n");
+		tp->pins_set = false;
+		return;
+	}
 	spin_lock_irqsave(&tdm_pin_lock, flags);
 	for (p = 0; p < 3; p++) {
 		void __iomem *port = tp->gpio + LTQ_GPIO_PORT(p);
@@ -1118,8 +1147,7 @@ static int tdm_step(struct tdm_pcm *tp, unsigned int n)
 		ret = tdm_clock_on(tp);
 		break;
 	case SSC_PCM_STEP_IFACE:
-		tdm_pins_on(tp);
-		ret = 0;
+		ret = tdm_pins_on(tp);
 		break;
 	case SSC_PCM_STEP_TDM:
 		ret = tdm_step_tdm(tp);
@@ -1851,6 +1879,27 @@ static int tdm_probe(struct platform_device *pdev)
 		tp->gpio = devm_ioremap(dev, LTQ_GPIO_PHYS, LTQ_GPIO_MAP_SIZE);
 		if (!tp->gpio)
 			return -ENOMEM;
+	}
+
+	/*
+	 * Pin states only from a device tree node (the fallback device has
+	 * none, and a platform with dummy states would answer any lookup).
+	 * The driver core has selected "default" already, if there is one.
+	 */
+	tp->pinctrl = dev->of_node ? devm_pinctrl_get(dev) : NULL;
+	if (IS_ERR(tp->pinctrl)) {
+		ret = PTR_ERR(tp->pinctrl);
+		if (ret == -EPROBE_DEFER)
+			return ret;
+		tp->pinctrl = NULL;
+	} else if (tp->pinctrl) {
+		tp->pins_tdm = pinctrl_lookup_state(tp->pinctrl, "tdm");
+		if (IS_ERR(tp->pins_tdm))
+			tp->pins_tdm = NULL;
+		tp->pins_idle = pinctrl_lookup_state(tp->pinctrl,
+						     PINCTRL_STATE_DEFAULT);
+		if (IS_ERR(tp->pins_idle))
+			tp->pins_idle = NULL;
 	}
 
 	tp->irq_rx = platform_get_irq_optional(pdev, 0);
