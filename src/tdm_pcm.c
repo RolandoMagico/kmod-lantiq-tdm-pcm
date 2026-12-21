@@ -282,6 +282,7 @@ struct tdm_pcm {
 	u32 win_frames;
 	s64 max_lag_ns;
 	u32 partial;			/* some channels ready, not all */
+	u32 partial_seen;		/* channels ready in those runs */
 	u32 idle_runs;			/* runs that found no frame */
 	u32 hist[TDM_DRAIN_MAX + 1];	/* frames per run */
 	u32 tx_prime;			/* lead frames at start */
@@ -628,8 +629,10 @@ static bool tdm_rx_drain(struct tdm_pcm *tp, u64 now, unsigned int *got)
 		u8 *f;
 
 		if (rs != tp->ch_mask) {
-			if (rs)
+			if (rs) {
 				tp->partial++;
+				tp->partial_seen |= rs;
+			}
 			break;
 		}
 		spin_lock(&tp->ring_lock);
@@ -892,6 +895,7 @@ static void tdm_reset_counters(struct tdm_pcm *tp)
 	tp->win_frames = 0;
 	tp->max_lag_ns = 0;
 	tp->partial = 0;
+	tp->partial_seen = 0;
 	tp->idle_runs = 0;
 	memset(tp->hist, 0, sizeof(tp->hist));
 	tp->tx_prime = 0;
@@ -1136,6 +1140,17 @@ static void tdm_engine_stop(struct tdm_pcm *tp)
 		 tp->frames, tp->lost, tp->loss_events,
 		 div_u64(tp->max_gap_ns, NSEC_PER_USEC),
 		 div_s64(tp->max_lag_ns, NSEC_PER_USEC));
+	/*
+	 * Whole frames only: a channel whose time slots the bus never has
+	 * (more slots configured than the frame holds) holds every frame
+	 * back, and nothing arrives. Seen on the GRX550 with 16 slots
+	 * [CR 7590AX/A-0010]. Say which channels never got a word.
+	 */
+	if (!tp->frames && tp->partial)
+		dev_warn(tp->dev,
+			 "no whole frame: channels 0x%04x got words, 0x%04x never did; is the frame shorter than %u slots?\n",
+			 tp->partial_seen, tp->ch_mask & ~tp->partial_seen,
+			 tp->slots);
 	wake_up_interruptible(&tp->wq);
 	wake_up_interruptible(&tp->tx_wq);
 }
