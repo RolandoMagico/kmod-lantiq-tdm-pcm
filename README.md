@@ -98,5 +98,6 @@ The hardware facts in `docs/` come from public sources (data sheets, the kernel'
 source drops) and from observing the hardware; where a fact comes from the clean-room record of the openDECTcell project it is
 labelled `[CR ...]` or `A-nnnn`, see [opendectcell's clean-room-process.md](https://github.com/openDECTcell/opendectcell/blob/main/docs/clean-room-process.md).
 No vendor firmware, binaries or kernel modules are in this repository.
+For the GRX550 (`[CR 7590AX/A-nnnn]`): `docs/clean-room.md`.
 
 A mechanical line comparison of the code against the kernel tree of the vendor's 7362 SL GPL drop (2026-11-08) found no copied code: at most a few percent of lines match anything, and those are generic kernel idioms; the register header matches none.
